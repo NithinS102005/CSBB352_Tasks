@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Chatroom</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: sans-serif; margin: 0; display: flex; flex-direction: column; height: 100vh; background: #fff; }
+        #chat { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 8px; }
+        .msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; font-size: 14px; word-break: break-word; }
+        .sent { align-self: flex-end; background: #DCF8C6; }
+        .received { align-self: flex-start; background: #F0F0F0; }
+        .author { font-size: 10px; color: #888; display: block; margin-bottom: 2px; }
+        .img-wrap { position: relative; display: inline-block; margin-top: 4px; }
+        .img-msg { max-width: 200px; border-radius: 8px; display: block; cursor: pointer; }
+        .img-tip { display: none; position: absolute; bottom: calc(100% + 8px); left: 0; background: rgba(20,20,30,0.93); color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 12px; line-height: 1.8; white-space: nowrap; z-index: 999; box-shadow: 0 4px 20px rgba(0,0,0,0.35); pointer-events: none; min-width: 200px; }
+        .img-tip::after { content: ''; position: absolute; top: 100%; left: 16px; border: 6px solid transparent; border-top-color: rgba(20,20,30,0.93); }
+        .img-wrap:hover .img-tip { display: block; }
+        .tip-row { display: flex; justify-content: space-between; gap: 20px; }
+        .tip-label { color: #aaa; }
+        .tip-val { font-weight: bold; }
+        .tip-val.good { color: #4caf50; }
+        .tip-val.bad { color: #f44336; }
+        .tip-val.mid { color: #ff9800; }
+        .tip-divider { border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 6px 0; }
+        #footer { padding: 10px; border-top: 1px solid #ddd; display: flex; gap: 8px; background: #fff; }
+        #name-in { width: 80px; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-weight: bold; }
+        #msg-in { flex: 1; padding: 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+        button { padding: 8px 14px; background: #007BFF; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div id="chat"></div>
+    <div id="footer">
+        <input id="name-in" value="User" placeholder="Name">
+        <input id="msg-in" placeholder="Message..." autocomplete="off">
+        <button id="img-btn">🖼️</button>
+        <input type="file" id="file-in" accept="image/*" style="display:none">
+        <button id="send-btn">Send</button>
+    </div>
+    <script>
+        const socket = io(), chat = document.getElementById('chat'), msgIn = document.getElementById('msg-in'), nameIn = document.getElementById('name-in');
+
+        const qualityColor = p => p < 30 ? 'good' : p < 60 ? 'mid' : 'bad';
+
+        function buildTooltip(d) {
+            if (d.compression_pct == null) return '';
+            var qc = qualityColor(d.quality_loss_pct);
+            return '<div class="img-tip">' +
+                '<div class="tip-row"><span class="tip-label">Size compressed</span><span class="tip-val">' + d.compression_pct + '%</span></div>' +
+                '<div class="tip-row"><span class="tip-label">Space saved</span><span class="tip-val">' + (d.size_saved_kb != null ? d.size_saved_kb + ' KB' : '—') + '</span></div>' +
+                '<hr class="tip-divider">' +
+                '<div class="tip-row"><span class="tip-label">Quality loss</span><span class="tip-val ' + qc + '">' + d.quality_loss_pct + '%</span></div>' +
+                '<div class="tip-row"><span class="tip-label">PSNR</span><span class="tip-val">' + d.psnr + ' dB</span></div>' +
+                '<div class="tip-row"><span class="tip-label">MSE</span><span class="tip-val">' + d.mse + '</span></div>' +
+                '</div>';
+        }
+
+        function addMsg(d) {
+            var div = document.createElement('div');
+            div.className = 'msg ' + (d.username === nameIn.value ? 'sent' : 'received');
+            var author = '<span class="author">' + d.username + '</span>';
+            if (d.image_b64) {
+                div.innerHTML = author + '<div class="img-wrap"><img class="img-msg" src="' + d.image_b64 + '" onload="chat.scrollTop=chat.scrollHeight">' + buildTooltip(d) + '</div>';
+            } else {
+                div.innerHTML = author + '<div>' + d.message + '</div>';
+            }
+            chat.appendChild(div);
+            chat.scrollTop = chat.scrollHeight;
+        }
+
+        socket.on('chat_history', h => { chat.innerHTML = ''; h.forEach(addMsg); });
+        socket.on('new_message', addMsg);
+        socket.on('new_image', addMsg);
+
+        document.getElementById('send-btn').addEventListener('click', function() {
+            var msg = msgIn.value.trim();
+            if (!msg) return;
+            socket.emit('send_message', { username: nameIn.value, message: msg });
+            msgIn.value = ''; msgIn.focus();
+        });
+
+        msgIn.addEventListener('keypress', e => { if (e.key === 'Enter') document.getElementById('send-btn').click(); });
+        document.getElementById('img-btn').addEventListener('click', () => document.getElementById('file-in').click());
+
+        document.getElementById('file-in').addEventListener('change', function() {
+            var f = this.files[0]; if (!f) return;
+            var originalSize = f.size;
+            var reader = new FileReader();
+            reader.onload = e => {
+                var img = new Image();
+                img.onload = () => {
+                    var max = 400, w = img.width, h = img.height;
+                    if (w > h) { if (w > max) { h = h * max / w; w = max; } }
+                    else { if (h > max) { w = w * max / h; h = max; } }
+                    var canvas = document.createElement('canvas');
+                    canvas.width = w; canvas.height = h;
+                    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                    socket.emit('send_image', { username: nameIn.value, image_b64: canvas.toDataURL('image/jpeg', 0.1), original_size: originalSize });
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(f); this.value = '';
+        });
+    </script>
+</body>
+</html>
