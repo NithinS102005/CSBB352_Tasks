@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Chatroom</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+
+<h2>Chatroom</h2>
+
+<input id="username" placeholder="Enter username"><br><br>
+<input id="msg" placeholder="Message">
+<button onclick="sendMsg()">Send</button>
+
+<ul id="messages"></ul>
+
+<script>
+    var socket = io();
+
+    socket.on('message', function(msg) {
+        var li = document.createElement("li");
+        li.innerText = msg;
+        document.getElementById("messages").appendChild(li);
+    });
+
+    function sendMsg() {
+        var user = document.getElementById("username").value;
+        var msg = document.getElementById("msg").value;
+        socket.send(user + ": " + msg);
+    }
+</script>
+
+</body>
+</html>
